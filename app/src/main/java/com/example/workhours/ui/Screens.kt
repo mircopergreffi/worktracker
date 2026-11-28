@@ -199,13 +199,23 @@ fun MainScreen(
                     fontWeight = FontWeight.Light,
                     fontFamily = FontFamily.Monospace
                 )
-                // ETA is counted from the start of the shown day; "+1" when it falls on the day after today.
-                val daysAfterToday = state.etaSeconds / DAY_SECONDS - (if (state.carriedOver) 1 else 0)
+                // ETA only while clocked in. It is counted from the start of the shown day; "+1" when it
+                // falls on the day after today. The line is always laid out (empty when clocked out) with
+                // exactly one line, so the selectors and buttons below never move.
+                val etaText = if (!state.isIn) "" else {
+                    val daysAfterToday = state.etaSeconds / DAY_SECONDS - (if (state.carriedOver) 1 else 0)
+                    val lunch = if (state.etaLunchSeconds > 0) "lunch +${formatDuration(state.etaLunchSeconds)}" else "no lunch"
+                    "ETA: " + formatSeconds(state.etaSeconds % DAY_SECONDS) +
+                        (if (daysAfterToday > 0) " (+1)" else "") + " ($lunch)"
+                }
                 Text(
-                    "ETA: " + formatSeconds(state.etaSeconds % DAY_SECONDS) + if (daysAfterToday > 0) " (+1)" else "",
+                    etaText,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     fontSize = 14.sp,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(20.dp))
@@ -338,6 +348,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onManage: () -> Unit) 
     val notifyEnabled by vm.notifyEnabled.collectAsStateWithLifecycle()
     val notifyMinutes by vm.notifyMinutes.collectAsStateWithLifecycle()
     val workdayMinutes by vm.workdayMinutes.collectAsStateWithLifecycle()
+    val lunchEnabled by vm.lunchEnabled.collectAsStateWithLifecycle()
+    val lunchMinutes by vm.lunchMinutes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appVersion = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -374,6 +386,20 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onManage: () -> Unit) 
                 fontSize = 14.sp
             )
             HoursMinutesFields(minutes = workdayMinutes, onChange = vm::setWorkdayMinutes)
+            Spacer(Modifier.height(12.dp))
+            Text("Lunch time", fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Add lunch time to the ETA", Modifier.weight(1f))
+                Switch(checked = lunchEnabled, onCheckedChange = vm::setLunchEnabled)
+            }
+            Text(
+                "Added when the running session is the first of the day and started in the morning (before 12:00).",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                fontSize = 14.sp
+            )
+            if (lunchEnabled) {
+                HoursMinutesFields(minutes = lunchMinutes, onChange = vm::setLunchMinutes)
+            }
             Spacer(Modifier.height(12.dp))
             Text("Notification", fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -460,6 +486,17 @@ fun formatHms(total: Long): String =
     "%02d:%02d:%02d".format(total / 3600, (total % 3600) / 60, total % 60)
 
 fun formatHm(total: Long): String = "%dh %02dm".format(total / 3600, (total % 3600) / 60)
+
+/** Short duration: "1h", "45m", "1h 30m". */
+fun formatDuration(secs: Int): String {
+    val h = secs / 3600
+    val m = (secs % 3600) / 60
+    return when {
+        h > 0 && m > 0 -> "${h}h ${m}m"
+        h > 0 -> "${h}h"
+        else -> "${m}m"
+    }
+}
 
 /** Order: client, project, in/out, time. */
 @Composable

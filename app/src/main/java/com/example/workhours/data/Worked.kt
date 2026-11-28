@@ -80,6 +80,19 @@ fun targetReachedAt(entries: List<Marked>, target: Long, openUntil: Int?): Int? 
     return null
 }
 
+/** Morning ends at 12:00: a first IN before this gets the lunch correction. */
+const val MORNING_END_SECONDS = 12 * 3600
+
+/**
+ * Lunch time to add to the ETA: [lunchSeconds] when the running session (trailing IN) is the
+ * first IN of the day and started in the morning, since the lunch break is still ahead; otherwise 0.
+ */
+fun lunchCorrection(entries: List<Marked>, lunchSeconds: Int): Int {
+    val last = entries.lastOrNull()?.takeIf { it.inOut == "IN" } ?: return 0
+    val firstOfDay = entries.count { it.inOut == "IN" } == 1
+    return if (firstOfDay && parseSeconds(last.time) < MORNING_END_SECONDS) lunchSeconds else 0
+}
+
 /**
  * Deleting the very last entry removes only that entry when it is from today, or an OUT that
  * ended after midnight of yesterday's session: the IN stays open and the live timer runs again.

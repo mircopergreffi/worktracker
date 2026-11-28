@@ -59,7 +59,8 @@ Get the APK of the official releases from the [Releases page](https://github.com
 ## Main screen
 
 - **Live counter** of today's time in `HH:MM:SS`.
-- **ETA** below the counter: the time of day when you reach your working time per day. It shows `(+1)` if that is after midnight.
+- **ETA** below the counter, only while clocked in: the time of day when you reach your working time per day, e.g. `ETA: 17:30:00 (lunch +1h)`. It shows `(+1)` if that is after midnight. Its line stays reserved when clocked out, so nothing below moves.
+  - **Lunch time correction:** when the running session is the first IN of the day and started in the morning (before 12:00), the lunch time is added. The parentheses always say whether lunch was added and how much (`lunch +1h` or `no lunch`).
 - **Worked or remaining time.** Tap the counter or the title to switch. The title tells you what the counter shows: "Worked today", "Remaining today" or "Overtime today".
 - **Client and project selectors.**
   - Only the projects of the chosen client are listed.
@@ -164,6 +165,7 @@ An optional notification when today's worked time reaches a set amount. This tar
 
 - **Clients & projects:** add, rename and recolor clients (10-color palette), add and rename projects, delete them. Names are stored by id, so renaming updates all past entries. A client or project that has entries can't be deleted; rename it instead.
 - **Working time per day:** used for the remaining time and the ETA on the main screen (default 8 hours).
+- **Lunch time:** add lunch time to the ETA (default on) and its duration (default 1 hour).
 - **Notification:** on/off and the target time.
 - **Rounding:** for the IN and OUT buttons.
 - **History:** default period of the History screen.

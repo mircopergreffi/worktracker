@@ -36,7 +36,9 @@ data class UiState(
      * When the target is (or was) reached, in seconds from the start of the shown day (may be 24h+):
      * the moment it was reached, or now plus the remaining time (main screen only).
      */
-    val etaSeconds: Int = 0
+    val etaSeconds: Int = 0,
+    /** Lunch time included in [etaSeconds], 0 when not added (main screen only). */
+    val etaLunchSeconds: Int = 0
 )
 
 data class HistoryFilter(
@@ -113,6 +115,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setWorkdayMinutes(totalMinutes: Int) {
         prefs.edit().putInt("workday_minutes", totalMinutes).apply()
         _workdayMinutes.value = totalMinutes
+    }
+
+    // ---------- lunch time correction of the ETA ----------
+    private val _lunchEnabled = MutableStateFlow(prefs.getBoolean("lunch_enabled", true))
+    private val _lunchMinutes = MutableStateFlow(prefs.getInt("lunch_minutes", 60))
+    val lunchEnabled: StateFlow<Boolean> = _lunchEnabled
+    val lunchMinutes: StateFlow<Int> = _lunchMinutes
+
+    fun setLunchEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("lunch_enabled", enabled).apply()
+        _lunchEnabled.value = enabled
+    }
+
+    fun setLunchMinutes(totalMinutes: Int) {
+        prefs.edit().putInt("lunch_minutes", totalMinutes).apply()
+        _lunchMinutes.value = totalMinutes
     }
 
     // ---------- clients / projects ----------
@@ -208,18 +226,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<UiState> = workingDay
         .flatMapLatest { day ->
-            combine(dao.observeDay(day.toString()), clock, _workdayMinutes) { entries, now, minutes ->
+            combine(
+                dao.observeDay(day.toString()), clock, _workdayMinutes, _lunchEnabled, _lunchMinutes
+            ) { entries, now, minutes, lunchOn, lunchMinutes ->
                 val nowSecs = nowOn(day, now) ?: now.toLocalTime().toSecondOfDay()
                 val worked = workedSeconds(entries, nowSecs)
                 val target = minutes * 60L
+                val reachedAt = targetReachedAt(entries, target, nowSecs)
+                // Lunch only matters while the target is still ahead.
+                val lunch = if (lunchOn && reachedAt == null) lunchCorrection(entries, lunchMinutes * 60) else 0
                 UiState(
                     entries = entries,
                     workedSeconds = worked,
                     isIn = entries.lastOrNull()?.inOut == "IN",
                     carriedOver = day != now.toLocalDate(),
                     targetSeconds = target,
-                    etaSeconds = targetReachedAt(entries, target, nowSecs)
-                        ?: (nowSecs + (target - worked)).toInt()
+                    etaSeconds = reachedAt ?: ((nowSecs + (target - worked)).toInt() + lunch),
+                    etaLunchSeconds = lunch
                 )
             }
         }
