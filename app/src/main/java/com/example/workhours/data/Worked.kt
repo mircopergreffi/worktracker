@@ -94,6 +94,18 @@ fun lunchCorrection(entries: List<Marked>, lunchSeconds: Int): Int {
 }
 
 /**
+ * Start of the lunch break in progress, in seconds from the start of the day, or null.
+ * It is a lunch break when the day has exactly one IN/OUT pair, the IN was in the morning, and the
+ * OUT (the start of the break) is at most [maxLunchSeconds] before [nowSecs].
+ */
+fun lunchBreakStart(entries: List<Marked>, nowSecs: Int, maxLunchSeconds: Int): Int? {
+    if (entries.size != 2 || entries[0].inOut != "IN" || entries[1].inOut != "OUT") return null
+    if (parseSeconds(entries[0].time) >= MORNING_END_SECONDS) return null
+    val start = parseSeconds(entries[1].time)
+    return start.takeIf { nowSecs - it in 0..maxLunchSeconds }
+}
+
+/**
  * Deleting the very last entry removes only that entry when it is from today, or an OUT that
  * ended after midnight of yesterday's session: the IN stays open and the live timer runs again.
  */

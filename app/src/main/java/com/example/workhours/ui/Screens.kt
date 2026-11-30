@@ -199,14 +199,14 @@ fun MainScreen(
                     fontWeight = FontWeight.Light,
                     fontFamily = FontFamily.Monospace
                 )
-                // ETA only while clocked in. It is counted from the start of the shown day; "+1" when it
-                // falls on the day after today. The line is always laid out (empty when clocked out) with
-                // exactly one line, so the selectors and buttons below never move.
-                val etaText = if (!state.isIn) "" else {
+                // ETA only while clocked in or on a lunch break. It is counted from the start of the shown
+                // day; "+1" when it falls on the day after today. The line is always laid out (empty when
+                // hidden) with exactly one line, so the selectors and buttons below never move.
+                val etaText = if (!state.showEta) "" else {
                     val daysAfterToday = state.etaSeconds / DAY_SECONDS - (if (state.carriedOver) 1 else 0)
-                    val lunch = if (state.etaLunchSeconds > 0) "lunch +${formatDuration(state.etaLunchSeconds)}" else "no lunch"
                     "ETA: " + formatSeconds(state.etaSeconds % DAY_SECONDS) +
-                        (if (daysAfterToday > 0) " (+1)" else "") + " ($lunch)"
+                        (if (daysAfterToday > 0) " (+1)" else "") +
+                        (if (state.etaLunchSeconds > 0) " (lunch +${formatDuration(state.etaLunchSeconds)})" else "")
                 }
                 Text(
                     etaText,
@@ -350,6 +350,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onManage: () -> Unit) 
     val workdayMinutes by vm.workdayMinutes.collectAsStateWithLifecycle()
     val lunchEnabled by vm.lunchEnabled.collectAsStateWithLifecycle()
     val lunchMinutes by vm.lunchMinutes.collectAsStateWithLifecycle()
+    val lunchMaxMinutes by vm.lunchMaxMinutes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appVersion = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -399,6 +400,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onManage: () -> Unit) 
             )
             if (lunchEnabled) {
                 HoursMinutesFields(minutes = lunchMinutes, onChange = vm::setLunchMinutes)
+                Spacer(Modifier.height(8.dp))
+                Text("Max lunch time")
+                Text(
+                    "During the lunch break the ETA counts on the lunch time above. It is hidden once the break is longer than this.",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 14.sp
+                )
+                HoursMinutesFields(minutes = lunchMaxMinutes, onChange = vm::setLunchMaxMinutes)
             }
             Spacer(Modifier.height(12.dp))
             Text("Notification", fontWeight = FontWeight.Medium)

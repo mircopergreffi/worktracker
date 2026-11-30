@@ -38,8 +38,12 @@ data class UiState(
      */
     val etaSeconds: Int = 0,
     /** Lunch time included in [etaSeconds], 0 when not added (main screen only). */
-    val etaLunchSeconds: Int = 0
+    val etaLunchSeconds: Int = 0,
+    /** Whether the ETA is shown: while clocked in, or during a lunch break (main screen only). */
+    val showEta: Boolean = false
 )
+
+private data class LunchSettings(val enabled: Boolean, val seconds: Int, val maxSeconds: Int)
 
 data class HistoryFilter(
     val period: HistoryPeriod,
@@ -122,6 +126,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _lunchMinutes = MutableStateFlow(prefs.getInt("lunch_minutes", 60))
     val lunchEnabled: StateFlow<Boolean> = _lunchEnabled
     val lunchMinutes: StateFlow<Int> = _lunchMinutes
+    private val _lunchMaxMinutes = MutableStateFlow(prefs.getInt("lunch_max_minutes", 120))
+    val lunchMaxMinutes: StateFlow<Int> = _lunchMaxMinutes
+
+    private val lunchSettings = combine(_lunchEnabled, _lunchMinutes, _lunchMaxMinutes) { on, m, max ->
+        LunchSettings(on, m * 60, max * 60)
+    }
+
+    fun setLunchMaxMinutes(totalMinutes: Int) {
+        prefs.edit().putInt("lunch_max_minutes", totalMinutes).apply()
+        _lunchMaxMinutes.value = totalMinutes
+    }
 
     fun setLunchEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("lunch_enabled", enabled).apply()
@@ -227,22 +242,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = workingDay
         .flatMapLatest { day ->
             combine(
-                dao.observeDay(day.toString()), clock, _workdayMinutes, _lunchEnabled, _lunchMinutes
-            ) { entries, now, minutes, lunchOn, lunchMinutes ->
+                dao.observeDay(day.toString()), clock, _workdayMinutes, lunchSettings
+            ) { entries, now, minutes, lunchCfg ->
                 val nowSecs = nowOn(day, now) ?: now.toLocalTime().toSecondOfDay()
                 val worked = workedSeconds(entries, nowSecs)
                 val target = minutes * 60L
                 val reachedAt = targetReachedAt(entries, target, nowSecs)
+                val isIn = entries.lastOrNull()?.inOut == "IN"
+                val remainingFromNow = (nowSecs + (target - worked)).toInt()
                 // Lunch only matters while the target is still ahead.
-                val lunch = if (lunchOn && reachedAt == null) lunchCorrection(entries, lunchMinutes * 60) else 0
+                val lunchOn = lunchCfg.enabled && reachedAt == null
+                // Clocked out for lunch: work resumes after the standard lunch length; once the break
+                // runs past it, assume it resumes now; past the max lunch time the ETA is hidden.
+                val breakStart = if (lunchOn && !isIn) lunchBreakStart(entries, nowSecs, lunchCfg.maxSeconds) else null
+                val (eta, lunch) = when {
+                    reachedAt != null -> reachedAt to 0
+                    breakStart != null -> {
+                        val resumeAt = breakStart + lunchCfg.seconds
+                        if (resumeAt > nowSecs) (remainingFromNow + resumeAt - nowSecs) to lunchCfg.seconds
+                        else remainingFromNow to 0
+                    }
+                    else -> {
+                        val l = if (lunchOn) lunchCorrection(entries, lunchCfg.seconds) else 0
+                        (remainingFromNow + l) to l
+                    }
+                }
                 UiState(
                     entries = entries,
                     workedSeconds = worked,
-                    isIn = entries.lastOrNull()?.inOut == "IN",
+                    isIn = isIn,
                     carriedOver = day != now.toLocalDate(),
                     targetSeconds = target,
-                    etaSeconds = reachedAt ?: ((nowSecs + (target - worked)).toInt() + lunch),
-                    etaLunchSeconds = lunch
+                    etaSeconds = eta,
+                    etaLunchSeconds = lunch,
+                    showEta = isIn || breakStart != null
                 )
             }
         }
